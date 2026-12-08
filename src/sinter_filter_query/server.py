@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -13,6 +14,7 @@ from sinter_filter_query.alloy_alias_dag import AliasCycleError
 from sinter_filter_query.chloride_gate import InvalidPolicyWindowError, PolicyWindowConflictError
 from sinter_filter_query.media_dict_vault import StaleVersionError
 from sinter_filter_query.rewrite_coordinator import RewriteCoordinator
+from sinter_filter_query.sourcing_selection import CaseAlreadyConfirmedError, CaseNotFoundError
 
 ROUTE_MANIFEST: tuple[dict[str, str], ...] = (
     {"method": "GET", "path": "/healthz", "summary": "Service health and active edition check"},
@@ -25,6 +27,9 @@ ROUTE_MANIFEST: tuple[dict[str, str], ...] = (
     {"method": "POST", "path": "/api/editions/rollback", "summary": "Roll back dictionary edition with optimistic lock"},
     {"method": "POST", "path": "/api/eval/probe", "summary": "Run offline MRR/NDCG/Recall evaluation probe"},
     {"method": "GET", "path": "/api/audit/chain", "summary": "Inspect and verify SHA-256 audit hash chain"},
+    {"method": "POST", "path": "/api/sourcing/cases", "summary": "Open inquiry case with conflict-aware SKU dispositions"},
+    {"method": "POST", "path": "/api/sourcing/cases/confirm", "summary": "Append confirmed-precision revision and reselect"},
+    {"method": "GET", "path": "/api/sourcing/cases", "summary": "Get sourcing case revision(s) with original dispositions"},
 )
 
 
@@ -82,7 +87,7 @@ class SinterHttpHandler(BaseHTTPRequestHandler):
         return val
 
     def do_GET(self) -> None:
-        path = self.path.split("?", 1)[0]
+        path, _, query_string = self.path.partition("?")
         try:
             if path == "/healthz":
                 state = self.coordinator.dict_vault.get_state()
@@ -105,9 +110,32 @@ class SinterHttpHandler(BaseHTTPRequestHandler):
             if path == "/api/audit/chain":
                 self._send_json(HTTPStatus.OK, self.coordinator.get_audit_chain())
                 return
+            if path == "/api/sourcing/cases":
+                params = urllib.parse.parse_qs(query_string)
+                if "case_id" not in params or not params["case_id"][0].strip():
+                    raise RequestValidationError("Missing required query parameter 'case_id'")
+                case_id = params["case_id"][0]
+                revision: int | None = None
+                if "revision" in params:
+                    try:
+                        revision = int(params["revision"][0])
+                    except ValueError as exc:
+                        raise RequestValidationError("Query parameter 'revision' must be an integer") from exc
+                if "all_revisions" in params and params["all_revisions"][0] in {"1", "true", "True"}:
+                    self._send_json(HTTPStatus.OK, self.coordinator.list_sourcing_revisions(case_id))
+                else:
+                    self._send_json(HTTPStatus.OK, self.coordinator.get_sourcing_case(case_id, revision))
+                return
             self._send_json(
                 HTTPStatus.NOT_FOUND,
                 {"error": f"Unknown route: {path}", "code": "NOT_FOUND"},
+            )
+        except RequestValidationError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc), "code": "INVALID_REQUEST"})
+        except CaseNotFoundError as exc:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"error": str(exc), "code": "SOURCING_CASE_NOT_FOUND"},
             )
         except Exception as exc:
             self._send_json(
@@ -207,6 +235,49 @@ class SinterHttpHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/sourcing/cases":
+                case_id = self._require_str(body, "case_id")
+                raw_inquiry = self._require_str(body, "raw_inquiry")
+                claims = body.get("claims")
+                if claims is not None and not isinstance(claims, list):
+                    raise RequestValidationError("Field 'claims' must be a list of claim objects")
+                alloy_scope = body.get("alloy_scope")
+                if alloy_scope is not None and (
+                    not isinstance(alloy_scope, list) or not all(isinstance(a, str) for a in alloy_scope)
+                ):
+                    raise RequestValidationError("Field 'alloy_scope' must be a list of strings")
+                self._send_json(
+                    HTTPStatus.OK,
+                    self.coordinator.open_sourcing_case(
+                        case_id=case_id,
+                        raw_inquiry=raw_inquiry,
+                        claims=claims,
+                        media_form=body.get("media_form"),
+                        alloy_scope=alloy_scope,
+                        absolute_pore_cap_um=body.get("absolute_pore_cap_um"),
+                        created_at_utc=body.get("created_at_utc"),
+                    ),
+                )
+                return
+
+            if path == "/api/sourcing/cases/confirm":
+                case_id = self._require_str(body, "case_id")
+                confirmed_kind = self._require_str(body, "confirmed_kind")
+                confirmed_value = body.get("confirmed_value")
+                if isinstance(confirmed_value, bool) or not isinstance(confirmed_value, (int, float)):
+                    raise RequestValidationError("Field 'confirmed_value' must be a number")
+                self._send_json(
+                    HTTPStatus.OK,
+                    self.coordinator.confirm_sourcing_case(
+                        case_id=case_id,
+                        confirmed_kind=confirmed_kind,
+                        confirmed_value=float(confirmed_value),
+                        absolute_pore_cap_um=body.get("absolute_pore_cap_um"),
+                        created_at_utc=body.get("created_at_utc"),
+                    ),
+                )
+                return
+
         except RequestValidationError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc), "code": "INVALID_REQUEST"})
         except StaleVersionError as exc:
@@ -218,6 +289,16 @@ class SinterHttpHandler(BaseHTTPRequestHandler):
                     "expected_version": exc.expected_version,
                     "actual_version": exc.actual_version,
                 },
+            )
+        except CaseNotFoundError as exc:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"error": str(exc), "code": "SOURCING_CASE_NOT_FOUND"},
+            )
+        except CaseAlreadyConfirmedError as exc:
+            self._send_json(
+                HTTPStatus.CONFLICT,
+                {"error": str(exc), "code": "SOURCING_CASE_ALREADY_CONFIRMED"},
             )
         except (AliasCycleError, InvalidPolicyWindowError, PolicyWindowConflictError, ValueError, KeyError) as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc), "code": "INVALID_REQUEST"})

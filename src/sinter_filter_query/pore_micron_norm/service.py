@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from decimal import Decimal
 from typing import Any
 
 from sinter_filter_query.pore_micron_norm.contracts import (
@@ -135,6 +136,24 @@ class PoreMicronNormService:
     def _estimate_mesh_from_micron(self, nominal_um: float) -> int:
         closest = min(self._table, key=lambda r: abs(float(r["nominal_um"]) - nominal_um))
         return int(closest["mesh"])
+
+    def mesh_to_absolute_micron(self, mesh_value: float, media_form: str | None = None) -> dict[str, Any]:
+        """Public single-source mesh -> micron conversion (exact table hit or log-linear interpolation).
+
+        Returns nominal/absolute micron ratings for the media form so sourcing decisions reuse
+        the same SPEC 1.2 table and interpolation as the normalization pipeline.
+        """
+        form = media_form or "sintered_powder"
+        if mesh_value <= 0.0:
+            raise ValueError("mesh_value must be positive")
+        nominal_um, absolute_um, interpolated = self._interpolate_mesh(float(mesh_value), form)
+        return {
+            "mesh": float(mesh_value),
+            "media_form": form,
+            "nominal_micron_um": float(nominal_um),
+            "absolute_micron_um": float(absolute_um),
+            "interpolated": bool(interpolated),
+        }
 
     def normalize(self, cleaned_query: str) -> NormalizedFilterSpec:
         """Parse micron/mesh expressions, alloys, media form, and chemical process conditions."""

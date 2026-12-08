@@ -22,6 +22,11 @@ from sinter_filter_query.mesh_query_lexer import LexerConfig, MeshQueryLexerServ
 from sinter_filter_query.pore_micron_norm import PoreMicronNormService
 from sinter_filter_query.sinter_audit_log import SinterAuditLogService
 from sinter_filter_query.sinter_wal_vault import SinterWalVault
+from sinter_filter_query.sourcing_selection import (
+    CaseAlreadyConfirmedError,
+    CaseNotFoundError,
+    SourcingSelectionService,
+)
 
 
 def default_project_root() -> Path:
@@ -94,6 +99,15 @@ class RewriteCoordinator:
         )
         eval_ks = tuple(int(k) for k in self.policy.get("eval_defaults", {}).get("k_values", [1, 3, 5]))
         self.eval_probe = FilterEvalProbeService(default_k_values=eval_ks)
+
+        sourcing_cfg = self.policy.get("sourcing_selection", {})
+        self.sourcing_selection = SourcingSelectionService(
+            vault=self.wal_vault,
+            micron_norm=self.micron_norm,
+            audit_log=self.audit_log,
+            conflict_threshold=float(sourcing_cfg.get("conflict_threshold_ratio", 1.15)),
+            match_band_pct=float(sourcing_cfg.get("match_band_pct", 0.30)),
+        )
 
         self.dict_vault.seed_if_empty(
             payload=seed_catalog,
@@ -343,6 +357,85 @@ class RewriteCoordinator:
             "verification": verification.to_dict(),
             "records": [r.to_dict() for r in records],
         }
+
+    def _extract_claims_from_inquiry(self, raw_inquiry: str) -> tuple[list[dict[str, Any]], str, tuple[str, ...]]:
+        """Run lexer + micron normalization to derive structured precision claims from raw text."""
+        lex_res = self.lexer.tokenize(raw_inquiry)
+        norm_spec = self.micron_norm.normalize(lex_res.cleaned_text)
+        claims: list[dict[str, Any]] = []
+        for index, conv in enumerate(norm_spec.micron_specs, start=1):
+            kind = "micron" if conv.source_unit.startswith("micron") else "mesh"
+            claims.append(
+                {
+                    "claim_id": f"{kind}-{index}",
+                    "kind": kind,
+                    "value": conv.source_value,
+                    "raw_expr": conv.raw_expr,
+                    "media_form": norm_spec.media_form,
+                    "source_unit": conv.source_unit,
+                }
+            )
+        return claims, norm_spec.media_form, tuple(norm_spec.alloy_candidates)
+
+    def open_sourcing_case(
+        self,
+        case_id: str,
+        raw_inquiry: str,
+        claims: list[dict[str, Any]] | None = None,
+        media_form: str | None = None,
+        alloy_scope: list[str] | tuple[str, ...] | None = None,
+        absolute_pore_cap_um: float | int | str | None = None,
+        created_at_utc: str | None = None,
+    ) -> dict[str, Any]:
+        """Open a sourcing inquiry; claims are auto-extracted when not supplied explicitly."""
+        edition = self.dict_vault.get_active_edition()
+        if claims is None or media_form is None or alloy_scope is None:
+            auto_claims, auto_form, auto_alloys = self._extract_claims_from_inquiry(raw_inquiry)
+            claims = claims if claims is not None else auto_claims
+            media_form = media_form or auto_form
+            alloy_scope = tuple(alloy_scope) if alloy_scope is not None else auto_alloys
+        snapshot = self.sourcing_selection.open_case(
+            case_id=case_id,
+            raw_inquiry=raw_inquiry,
+            claims=claims,
+            config_hash=edition.config_hash,
+            sku_rows=edition.payload.get("sku_index", []),
+            media_form=media_form,
+            alloy_scope=tuple(alloy_scope),
+            absolute_pore_cap_um=absolute_pore_cap_um,
+            created_at_utc=created_at_utc,
+        )
+        return snapshot.to_dict()
+
+    def confirm_sourcing_case(
+        self,
+        case_id: str,
+        confirmed_kind: str,
+        confirmed_value: float,
+        absolute_pore_cap_um: float | int | str | None = None,
+        created_at_utc: str | None = None,
+    ) -> dict[str, Any]:
+        """Append a confirmed-precision revision; the original revision-0 disposition stays queryable."""
+        edition = self.dict_vault.get_active_edition()
+        snapshot = self.sourcing_selection.confirm_case(
+            case_id=case_id,
+            confirmed_kind=confirmed_kind,
+            confirmed_value=confirmed_value,
+            config_hash=edition.config_hash,
+            sku_rows=edition.payload.get("sku_index", []),
+            absolute_pore_cap_um=absolute_pore_cap_um,
+            created_at_utc=created_at_utc,
+        )
+        return snapshot.to_dict()
+
+    def get_sourcing_case(self, case_id: str, revision: int | None = None) -> dict[str, Any]:
+        """Return one revision (default latest) of a sourcing inquiry with per-SKU reasons."""
+        return self.sourcing_selection.get_snapshot(case_id, revision).to_dict()
+
+    def list_sourcing_revisions(self, case_id: str) -> dict[str, Any]:
+        """Return all immutable revisions so the original pre-confirmation disposition remains auditable."""
+        snapshots = self.sourcing_selection.list_revisions(case_id)
+        return {"case_id": case_id, "revisions": [s.to_dict() for s in snapshots]}
 
     def run_demo(self) -> dict[str, Any]:
         """Run deterministic end-to-end showcase over sample_data and edition transition."""

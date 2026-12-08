@@ -1,0 +1,45 @@
+[
+  {
+    "case_id": "SAMPLE-INQ-MESH-MICRON-CONFLICT",
+    "raw_inquiry": "300目 5um 烧结网 哈氏合金C276",
+    "media_form": "sintered_mesh",
+    "absolute_pore_cap_um": null,
+    "claims": [
+      {"claim_id": "mesh-1", "kind": "mesh", "value": 300.0, "raw_expr": "300目", "media_form": "sintered_mesh", "source_unit": "mesh_cn"},
+      {"claim_id": "micron-1", "kind": "micron", "value": 5.0, "raw_expr": "5um", "media_form": "sintered_mesh", "source_unit": "micron"}
+    ],
+    "expected_behavior": "300目烧结网换算为42um绝对孔径，与5um微米直述深度冲突（比值8.4）；两种解释匹配带不相交，任何SKU都不得仅凭猜测进入备货，全部挂起等待客户确认"
+  },
+  {
+    "case_id": "SAMPLE-INQ-MILD-CONFLICT",
+    "raw_inquiry": "300目 35um 烧结网",
+    "media_form": "sintered_mesh",
+    "absolute_pore_cap_um": null,
+    "claims": [
+      {"claim_id": "mesh-1", "kind": "mesh", "value": 300.0, "raw_expr": "300目", "media_form": "sintered_mesh", "source_unit": "mesh_cn"},
+      {"claim_id": "micron-1", "kind": "micron", "value": 35.0, "raw_expr": "35um", "media_form": "sintered_mesh", "source_unit": "micron"}
+    ],
+    "expected_behavior": "42um与35um比值1.2超过1.15阈值判为冲突；40um/30um SKU同时落入两侧匹配带可先供备货参考，仅单侧匹配的型号挂起等确认"
+  },
+  {
+    "case_id": "SAMPLE-INQ-HARD-CAP",
+    "raw_inquiry": "300目 烧结网 绝对孔径不超过25um",
+    "media_form": "sintered_mesh",
+    "absolute_pore_cap_um": 25.0,
+    "claims": [
+      {"claim_id": "mesh-1", "kind": "mesh", "value": 300.0, "raw_expr": "300目", "media_form": "sintered_mesh", "source_unit": "mesh_cn"}
+    ],
+    "expected_behavior": "明确绝对孔径上限25um时，30um/40um等超限型号按Decimal精确比较硬拦截，25.0um本身（含边界）允许；任何舍入误差都不得放行超限SKU"
+  },
+  {
+    "case_id": "SAMPLE-INQ-AGREED",
+    "raw_inquiry": "300目 40um 烧结网",
+    "media_form": "sintered_mesh",
+    "absolute_pore_cap_um": null,
+    "claims": [
+      {"claim_id": "mesh-1", "kind": "mesh", "value": 300.0, "raw_expr": "300目", "media_form": "sintered_mesh", "source_unit": "mesh_cn"},
+      {"claim_id": "micron-1", "kind": "micron", "value": 40.0, "raw_expr": "40um", "media_form": "sintered_mesh", "source_unit": "micron"}
+    ],
+    "expected_behavior": "42um与40um比值1.05未超阈值，目数与微米互相印证，匹配带内SKU直接给出备货参考且不产生挂起"
+  }
+]

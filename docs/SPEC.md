@@ -42,3 +42,22 @@
 - SQLite WAL 事务使用 `BEGIN IMMEDIATE` 锁校验 `expected_version == active_version`；失败返回 `STALE_VERSION_CONFLICT`（HTTP 409）。每次成功发布或回滚均更新 `config_hash`（payload 规范 JSON 的 SHA-256 前 24 位）并失效 `alloy_alias_dag`、`chloride_gate`、`sinter_audit_log` 缓存。
 - 审计记录摘要计算：`SHA256(seq|event_id|event_type|config_hash|canonical_payload|prev_hash|created_at_utc)`，全链初始前驱为 64 个 `'0'`。
 - 离线评测对每条查询先按首见顺序对预测列表去重，若真值集合为空则返回 `EMPTY_RELEVANT_SET`（`ideal_dcg = 0.0`、`mrr/ndcg/recall = null`）且不计入均值分母；若真值非空但预测为空返回 `EMPTY_PREDICTIONS`；若预测非空但零命中返回 `ALL_NEGATIVE_BUCKET`。
+
+## 5. 询单选型处置契约（sourcing_selection）
+
+### 5.1 冲突检测与匹配带
+- 每条精度声明经 §1.2 同一换算表解释为绝对孔径 $a_i$（微米声明直接取值，目数声明按介质形态取对数线性插值结果）。当解释数 $\ge 2$ 时定义冲突比 $r = \max_i a_i / \min_i a_i$，$r > \tau_c$（默认 `1.15`）置 `precision_conflict = true`，比较使用 `decimal.Decimal` 精确值。
+- 解释 $i$ 的匹配带为闭区间 $B_i = [a_i(1-\beta),\, a_i(1+\beta)]$，默认 $\beta = 0.30$；SKU 孔径 $s$ 满足 $s \in B_i$ 记为命中解释 $i$，全部端点比较均为 `Decimal` 精确比较。
+
+### 5.2 采购处置去向（确认前 revision = 0）
+- 材质不在询单 `alloy_scope` 内：`NOT_CANDIDATE / ALLOY_OUT_OF_INQUIRY_SCOPE`，不参与后续判定。
+- 声明绝对孔径上限 $c$ 时：若 $s > c$（严格大于，零容差），一律 `NOT_CANDIDATE / REJECTED_ABSOLUTE_PORE_CAP`；$s = c$ 允许通过。该判定先于匹配带判定，任何舍入误差不得使超限 SKU 变为可采购。
+- 冲突询单：命中全部解释 $\Rightarrow$ `STOCK_REFERENCE`（系统可先供备货参考）；恰好命中一个解释 $\Rightarrow$ `HOLD_PENDING_CONFIRMATION`（等客户确认，禁止下单）；零命中 $\Rightarrow$ `NOT_CANDIDATE / OUTSIDE_MATCH_BAND`。当所有匹配带两两不相交时，`STOCK_REFERENCE` 必为空集——宁可错过备货窗口也不猜测精度。
+- 非冲突询单（含单声明）：命中即 `STOCK_REFERENCE`，不产生挂起。
+
+### 5.3 顺序无关性
+- 声明在求值前按 `(kind, value, claim_id)` 字典序排序、SKU 按 `sku_id` 排序；解释编号按排序后顺序生成。同一组规格与 SKU 集合任意换序重算，逐 SKU 的 `disposition`、`reason_code`、`fits_interpretation_ids` 必须逐字段一致。
+
+### 5.4 确认修订与可追溯性
+- 客户补填确认值后追加 `revision = k+1` 不可变快照：确认值为目数时仍走 §1.2 换算，命中确认带 $\Rightarrow$ `PURCHASE_READY`，否则 `NOT_CANDIDATE`；硬上限规则在确认后继续生效。
+- 历史修订（含 revision 0 的原始挂起/备货处置）持久化于 `sourcing_snapshots` 且永不覆盖，每次开单与确认分别写 `SOURCING_CASE_OPENED`、`SOURCING_CASE_CONFIRMED` 哈希链审计事件（§4），原单可按 `case_id + revision` 取回当时处置。SQLite 不可用时降级为内存存储并保持同一接口语义。

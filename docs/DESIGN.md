@@ -16,6 +16,7 @@
 | `media_dict_vault` | SQLite WAL 乐观锁词典发布/灰度/回滚与缓存失效广播 | `POST /api/editions/publish` / `CLI edition` | `src/sinter_filter_query/media_dict_vault/service.py` | `tests/test_media_dict_vault.py` |
 | `sinter_audit_log` | SHA-256 哈希链审计台账、篡改核验与原子 JSON 导出 | `GET /api/audit/chain` | `src/sinter_filter_query/sinter_audit_log/service.py` | `tests/test_sinter_audit_log.py` |
 | `filter_eval_probe` | 离线 MRR/NDCG@k/Recall@k 分桶计算与空正样本保护 | `POST /api/eval/probe` / `CLI eval` | `src/sinter_filter_query/filter_eval_probe/service.py` | `tests/test_filter_eval_probe.py` |
+| `sourcing_selection` | 目数/微米冲突询单的备货-挂起-否决处置、绝对孔径硬上限与不可变修订 | `POST /api/sourcing/cases` / `CLI sourcing` | `src/sinter_filter_query/sourcing_selection/service.py` | `tests/test_sourcing_selection.py`、`tests/test_sourcing_coordinator_http.py` |
 
 ## 3. 关键边界条件与防错设计
 | 边界场景 | 潜在风险 | 本项目设计策略 | 代码实现 | 验证测试 |
@@ -26,11 +27,16 @@
 | 极端 `±500` 量级 Logits 与分布外噪声查询 | 直接指数运算溢出产生 `NaN/Inf` 或高置信误放行 | 减去局部最大值计算 LogSumExp 与 Softmax，并以 Helmholtz 自由能阈值拒识 OOD | `src/sinter_filter_query/filter_logit_cal/service.py` | `tests/test_filter_logit_cal.py::TestFilterLogitCal::test_extreme_positive_and_negative_logits_match_decimal_reference` |
 | 并发发版陈旧提交与换版后下游缓存陈旧 | 旧版本覆盖新词典，或下游图/策略仍命中旧缓存 | `BEGIN IMMEDIATE` 内校验 `expected_version == active_version`，更新 `config_hash` 并广播失效三模块缓存 | `src/sinter_filter_query/media_dict_vault/service.py` | `tests/test_media_dict_vault.py::TestMediaDictVault::test_publish_broadcasts_invalidation_to_three_downstream_modules` |
 | 离线评测中空真值或全负预测桶 | `ideal_dcg=0` 引发除零崩溃或稀释均值 | 显式区分 `EMPTY_RELEVANT_SET`、`EMPTY_PREDICTIONS` 与 `ALL_NEGATIVE_BUCKET` 三类状态码 | `src/sinter_filter_query/filter_eval_probe/service.py` | `tests/test_filter_eval_probe.py::TestFilterEvalProbe::test_empty_relevant_set_returns_explicit_status_without_zero_division` |
+| 目数与微米换算对不上的询单 | 把猜出来的精度当真会买错滤芯；等确认又可能错过备货窗口 | 两种解释均落入匹配带的 SKU 才允许 `STOCK_REFERENCE`，单侧匹配一律 `HOLD_PENDING_CONFIRMATION`；声明与 SKU 先排序后求值，换序重算去向一致 | `src/sinter_filter_query/sourcing_selection/service.py` | `tests/test_sourcing_selection.py::TestSourcingSelection::test_same_specs_in_any_order_produce_identical_disposition` |
+| 明确写出绝对孔径上限 | 浮点舍入/epsilon 容差让临界超限型号被错误放行 | 全部孔径比较走 `decimal.Decimal` 精确比较，`sku_um > cap` 严格硬拦截（含边界含等号），任何容差不得放行 | `src/sinter_filter_query/sourcing_selection/service.py` | `tests/test_sourcing_selection.py::TestSourcingSelection::test_decimal_boundary_no_float_rounding_escape` |
+| 客户补填确认精度后改判 | 覆盖原处置后无法回溯当时给采购的建议 | 每次开单/确认生成不可变修订快照（revision 单调递增）持久化，并写 `SOURCING_CASE_OPENED/CONFIRMED` 哈希链事件，原单修订 0 永久可查 | `src/sinter_filter_query/sourcing_selection/service.py` | `tests/test_sourcing_selection.py::TestSourcingSelection::test_confirm_appends_revision_but_keeps_original_disposition_queryable` |
 
 ## 4. 核心一致性与工程不变式
 - **版本单调与传播一致性**：词典发布与回滚均生成严格递增版本号，每次变更同步生成规范化 JSON SHA-256 `config_hash`，并触发 `alloy_alias_dag`、`chloride_gate`、`sinter_audit_log` 缓存清空与指纹更新。
 - **幂等与确定性重放**：同一查询在相同 `config_hash` 与评估时刻下产出逐字段一致的改写树、腐蚀门禁与校准概率；词典边列表任意打乱顺序后 Tarjan SCC 代表元与拓扑序列保持不变。
 - **存储降级与台账不可篡改**：当 SQLite WAL 路径不可写时自动切换至 `degraded_memory` 运行态并显式标记状态；审计台账通过逐条链接前驱摘要与 `fsync + os.replace` 保证落盘完整性。
+- **询单处置保守优先且可重放**：目数/微米冲突未确认前，系统只承诺两种解释共同支持的备货型号，绝不把猜测精度当作采购依据；同一组声明与 SKU 集合经任意换序后逐 SKU 处置、理由码与匹配解释完全一致；确认后追加修订而非覆盖，修订 0 的原始处置与审计事件可按 `case_id + revision` 原样取回。
+- **绝对孔径上限零容差**：询单一旦声明 `absolute_pore_cap_um`，所有 SKU 孔径以 `Decimal(str(value))` 精确比较，严格大于上限即 `REJECTED_ABSOLUTE_PORE_CAP`，边界等值允许，不引入任何浮点 epsilon。
 
 ## 5. 当前范围与运行边界
 - 纯 Python 3.11 标准库离线自足运行，不依赖第三方运行时包、外网词表或 GPU 加速环境。

@@ -18,6 +18,7 @@
 - `media_dict_vault`：基于 SQLite WAL `BEGIN IMMEDIATE` 事务乐观锁（校验 `expected_version == active_version`）执行词典发布/灰度/回滚，并广播失效下游缓存。
 - `sinter_audit_log`：维护 SHA-256 哈希链审计台账，支持全链篡改检测、`config_hash` 绑定缓存与 `fsync + os.replace` 原子 JSON 导出。
 - `filter_eval_probe`：离线计算 MRR、NDCG@k、Recall@k，显式区分 `EMPTY_RELEVANT_SET`、`EMPTY_PREDICTIONS`、`ALL_NEGATIVE_BUCKET` 三类空态与全负分桶。
+- `sourcing_selection`：询单级目数/微米对不上处置。按共享换算表把每条精度声明解释为绝对孔径，冲突时把 SKU 分为「可先供备货参考（两种解释均匹配）/ 挂起等确认（仅单侧匹配）/ 非候选」，绝对孔径上限用 `Decimal` 精确比较硬拦截；确认补填后追加不可变修订重算，修订 0 的原始处置与哈希链审计始终可查。
 
 ## 快速开始
 
@@ -42,6 +43,12 @@ PYTHONPATH=src python3 -m sinter_filter_query.cli edition state
 
 # 离线评测探针
 PYTHONPATH=src python3 -m sinter_filter_query.cli eval --input sample_data/eval_queries_mixed.json
+
+# 询单选型：开单（自动提取目数/微米声明）、补填确认、查修订历史
+PYTHONPATH=src python3 -m sinter_filter_query.cli sourcing open --case-id INQ-001 --inquiry "300目 5um 烧结网"
+PYTHONPATH=src python3 -m sinter_filter_query.cli sourcing open --case-id INQ-002 --inquiry "300目 烧结网" --cap-um 25
+PYTHONPATH=src python3 -m sinter_filter_query.cli sourcing confirm --case-id INQ-001 --kind micron --value 5
+PYTHONPATH=src python3 -m sinter_filter_query.cli sourcing get --case-id INQ-001 --all-revisions
 ```
 
 ### 3. 启动 HTTP API 服务
@@ -70,3 +77,6 @@ docker compose up --build
 | `POST` | `/api/editions/rollback` | 乐观锁事务回滚至指定历史版本 |
 | `POST` | `/api/eval/probe` | 执行离线 MRR/NDCG@k/Recall@k 分桶评测 |
 | `GET` | `/api/audit/chain` | 读取审计台账并执行全链哈希校验 |
+| `POST` | `/api/sourcing/cases` | 开询单：冲突感知的 SKU 备货/挂起/否决处置与理由 |
+| `POST` | `/api/sourcing/cases/confirm` | 补填客户确认精度并追加不可变选型修订 |
+| `GET` | `/api/sourcing/cases?case_id=...&revision=...` | 查询指定修订（默认最新）或 `all_revisions=true` 全历史 |

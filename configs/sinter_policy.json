@@ -74,5 +74,9 @@
   ],
   "eval_defaults": {
     "k_values": [1, 3, 5]
+  },
+  "sourcing_selection": {
+    "conflict_threshold_ratio": 1.15,
+    "match_band_pct": 0.30
   }
 }

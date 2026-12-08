@@ -1,0 +1,50 @@
+{
+  "editions": [
+    {
+      "edition_tag": "edition-v2-cycle-cluster",
+      "expected_version": 1,
+      "author": "corrosion-review-board",
+      "canary_pct": 25,
+      "alloy_synonyms_patch": [
+        {"source": "钛棒", "target": "TA2", "log_prob": -0.07, "edge_kind": "alloy_alias", "safety_rank": 40},
+        {"source": "TA2", "target": "Ti-GR2", "log_prob": -0.05, "edge_kind": "alloy_alias", "safety_rank": 80},
+        {"source": "Ti-GR2", "target": "钛棒", "log_prob": -0.35, "edge_kind": "alloy_alias", "safety_rank": 40}
+      ]
+    },
+    {
+      "edition_tag": "edition-stale-conflict",
+      "expected_version": 1,
+      "author": "late-client",
+      "canary_pct": 100,
+      "note": "Should be rejected when active_version is already 2"
+    }
+  ],
+  "overlapping_policy_rules": [
+    {
+      "rule_id": "CL-WINDOW-A",
+      "domain": "high_chloride_hot",
+      "blocked_alloys": ["SS304", "SS316L"],
+      "required_alloys": ["Ti-GR2", "Hastelloy-C276"],
+      "min_chloride_ppm": 200.0,
+      "min_temp_c": 55.0,
+      "max_ph": 14.0,
+      "effective_start_utc": "2026-03-01T00:00:00+08:00",
+      "effective_end_utc": "2026-09-01T00:00:00Z",
+      "priority": 100,
+      "reason_code": "BLOCK_CHLORIDE_STRESS_CORROSION"
+    },
+    {
+      "rule_id": "CL-WINDOW-B",
+      "domain": "high_chloride_hot",
+      "blocked_alloys": ["SS304"],
+      "required_alloys": ["Ti-GR2"],
+      "min_chloride_ppm": 300.0,
+      "min_temp_c": 60.0,
+      "max_ph": 14.0,
+      "effective_start_utc": "2026-06-01T00:00:00Z",
+      "effective_end_utc": "2026-12-01T00:00:00Z",
+      "priority": 80,
+      "reason_code": "BLOCK_CHLORIDE_HOT_TIER2"
+    }
+  ]
+}

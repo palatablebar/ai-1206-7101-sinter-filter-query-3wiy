@@ -1,0 +1,42 @@
+[
+  {
+    "query_id": "E-01-TI-HOT-BRINE",
+    "raw_query": "300目钛棒 2000ppm Cl- 120℃",
+    "relevant_skus": ["SF-TI2-030U", "SF-C276-040U"],
+    "predicted_skus": ["SF-TI2-030U", "SF-C276-040U", "SF-M400-025U"],
+    "is_ood_query": false,
+    "predicted_ood_rejected": false
+  },
+  {
+    "query_id": "E-02-C276-ACID",
+    "raw_query": "40微米 哈氏合金C276 pH1.0 95℃ 800ppm Cl-",
+    "relevant_skus": ["SF-C276-040U", "SF-C276-020U"],
+    "predicted_skus": ["SF-C276-020U", "SF-C276-040U"],
+    "is_ood_query": false,
+    "predicted_ood_rejected": false
+  },
+  {
+    "query_id": "E-03-EMPTY-TRUTH",
+    "raw_query": "未建档超临界陶瓷滤管",
+    "relevant_skus": [],
+    "predicted_skus": ["SF-316L-020M"],
+    "is_ood_query": true,
+    "predicted_ood_rejected": true
+  },
+  {
+    "query_id": "E-04-EMPTY-PRED",
+    "raw_query": "5um 316L折波 蒸汽冷凝水",
+    "relevant_skus": ["SF-316L-005P"],
+    "predicted_skus": [],
+    "is_ood_query": false,
+    "predicted_ood_rejected": false
+  },
+  {
+    "query_id": "E-05-ALL-NEGATIVE",
+    "raw_query": "10um 蒙乃尔烧结网",
+    "relevant_skus": ["SF-M400-010U"],
+    "predicted_skus": ["SF-304-050M", "SF-316L-040M"],
+    "is_ood_query": false,
+    "predicted_ood_rejected": false
+  }
+]

@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sinter-filter-query"
+version = "1.0.0"
+description = "Sintered metal filter micron-mesh query rewrite and corrosion-resistant media dictionary versioning engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]

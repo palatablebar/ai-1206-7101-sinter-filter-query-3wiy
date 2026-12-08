@@ -1,0 +1,32 @@
+[
+  {
+    "case_id": "Q-BOM-FULLWIDTH",
+    "raw_query": "\ufeff３００目\u200b钛棒 2000ppm Cl- 120℃",
+    "eval_time_utc": "2026-06-15T08:00:00+08:00",
+    "expected_behavior": "strip BOM and zero-width char, preserve exact UTF-8 byte offsets, block SS304/SS316L and recommend Ti-GR2"
+  },
+  {
+    "case_id": "Q-COMBINING-EMOJI",
+    "raw_query": "5\u00b5m 316\u200cL折波 🔥 e\u0301tanol 1500ppm Cl- 80℃",
+    "eval_time_utc": "2026-06-15T08:00:00Z",
+    "expected_behavior": "handle micro sign, ZWNJ, 4-byte emoji, combining acute accent, block 316L in hot brine"
+  },
+  {
+    "case_id": "Q-HASTELLOY-ACID",
+    "raw_query": "40微米 哈氏合金C276 pH1.0 95℃ 800ppm Cl-",
+    "eval_time_utc": "2026-06-15T08:00:00Z",
+    "expected_behavior": "canonicalize to Hastelloy-C276 40um, block Ti-GR2/316L/304 under reducing hot acid"
+  },
+  {
+    "case_id": "Q-CLEAN-STEAM-316L",
+    "raw_query": "5um 316L折波 蒸汽冷凝水 10ppm Cl- 110℃ pH6.8",
+    "eval_time_utc": "2026-06-15T08:00:00Z",
+    "expected_behavior": "allow SS316L pleated 5um cartridge for low-chloride steam condensate"
+  },
+  {
+    "case_id": "Q-OOD-GIBBERISH",
+    "raw_query": "quantum banana unicorn melody 999999",
+    "eval_time_utc": "2026-06-15T08:00:00Z",
+    "expected_behavior": "trigger Helmholtz free energy OOD rejection"
+  }
+]

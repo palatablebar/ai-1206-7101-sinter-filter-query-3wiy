@@ -1,0 +1,18 @@
+services:
+  sinter-filter-query:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "19601:8000"
+    environment:
+      SINTER_HOST: "0.0.0.0"
+      SINTER_PORT: "8000"
+      SINTER_DB_PATH: "/tmp/sinter_filter_query.sqlite"
+      SINTER_POLICY_PATH: "configs/sinter_policy.json"
+      SINTER_CATALOG_PATH: "configs/media_seed_catalog.json"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

@@ -1,0 +1,12 @@
+.git
+__pycache
+*.pyc
+*.pyo
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.pytest_cache
+.env
+logs
+screenshots
+test-artifacts
